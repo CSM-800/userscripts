@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube - Hide Watched Videos
 // @namespace    https://csm-800.local/
-// @version      1.1
+// @version      1.2
 // @description  Blendet bereits angesehene Videos im Abonnement-Feed aus.
 // @author       CSM-800, ChatGPT
 // @match        https://m.youtube.com/*
@@ -216,14 +216,13 @@
     updateToggleState(toggle);
   }
 
+  function removeToggle() {
+    document.getElementById(TOGGLE_ID)?.remove();
+  }
+
   function update() {
     if (!isSubscriptionsPage()) {
-      const toggle = document.getElementById(TOGGLE_ID);
-
-      if (toggle) {
-        toggle.remove();
-      }
-
+      removeToggle();
       restoreCards();
       return;
     }
@@ -234,6 +233,10 @@
   }
 
   function scheduleUpdate(delay = 250) {
+    if (!isSubscriptionsPage()) {
+      removeToggle();
+    }
+
     if (updateTimer !== null) {
       clearTimeout(updateTimer);
     }
@@ -251,9 +254,6 @@
       lastUrl = currentUrl;
     }
 
-    scheduleUpdate(100);
-    scheduleUpdate(500);
-    scheduleUpdate(1200);
     scheduleUpdate(2500);
   }
 
