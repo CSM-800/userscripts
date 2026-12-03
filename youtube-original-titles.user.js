@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube - Original Titel
 // @namespace    https://csm-800.local/
-// @version      1.2
+// @version      1.3
 // @description  Stellt die Originaltitel von YouTube-Videos wieder her.
 // @author       CSM-800, ChatGPT
 // @match        https://www.youtube.com/*
@@ -344,19 +344,31 @@
         'h1.title'
     ];
 
+    const MOBILE_WATCH_TITLE_SELECTORS = [
+        '.ytVideoMetadataViewModelTitle',
+        'h2.slim-video-metadata-title',
+        '.slim-video-metadata-header h2'
+    ];
+
     function scanWatchPage() {
         const videoId = getVideoId(location.href);
 
         if (!videoId) return;
 
-        const elements = document.querySelectorAll(
-            WATCH_TITLE_SELECTORS.join(',')
-        );
+        const isMobileWatch =
+            location.hostname === 'm.youtube.com' && location.pathname === '/watch';
+        const selectors = isMobileWatch
+            ? WATCH_TITLE_SELECTORS.concat(MOBILE_WATCH_TITLE_SELECTORS)
+            : WATCH_TITLE_SELECTORS;
 
-        for (const element of elements) {
-            if (element.hasAttribute('data-ytot-applied')) continue;
+        for (const element of document.querySelectorAll(selectors.join(','))) {
+            const titleElement = isMobileWatch && element.matches('.ytVideoMetadataViewModelTitle')
+                ? element.querySelector('.ytAttributedStringHost, .yt-core-attributed-string') || element
+                : element;
 
-            processTitle(element, videoId);
+            if (titleElement.hasAttribute('data-ytot-applied')) continue;
+
+            processTitle(titleElement, videoId);
         }
     }
 
