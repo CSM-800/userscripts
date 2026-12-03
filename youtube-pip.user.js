@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube - Bild im Bild
 // @namespace    https://csm-800.local/
-// @version      1.1
+// @version      1.2
 // @description  Fügt auf YouTube einen Bild-in-Bild-Button hinzu.
 // @author       CSM-800, ChatGPT
 // @match        https://m.youtube.com/*
@@ -19,7 +19,7 @@
   const STYLE_ID = "csm800-pip-style";
   const PIP_ID = "csm800-pip";
 
-  let updateTimer = null;
+  let updateFrame = null;
   let lastUrl = location.href;
 
   function isVideoPage() {
@@ -83,36 +83,50 @@
     );
   }
 
+  function getCurrentVideo() {
+    const visibleVideos = Array.from(
+      document.querySelectorAll("video.html5-main-video")
+    ).filter(video =>
+      video.getClientRects().length > 0 &&
+      getComputedStyle(video).visibility === "visible"
+    );
+
+    const playerVideos = visibleVideos.filter(video => video.closest("#movie_player"));
+    const videos = playerVideos.length ? playerVideos : visibleVideos;
+
+    const readyVideos = videos.filter(video =>
+      !video.ended && video.readyState >= video.HAVE_METADATA
+    );
+
+    return readyVideos.find(video => !video.paused) ??
+      readyVideos[0] ??
+      videos.find(video => !video.ended) ??
+      videos[0];
+  }
+
   async function togglePiP() {
-    if (document.pictureInPictureElement) {
-      await document.exitPictureInPicture();
-      return;
-    }
-
-    const video = document.querySelector("video.html5-main-video");
-
-    if (!video) {
-      console.warn("[YouTube PiP] Kein Videoplayer gefunden.");
-      return;
-    }
-
-    if (
-      !document.pictureInPictureEnabled ||
-      video.disablePictureInPicture
-    ) {
-      console.warn(
-        "[YouTube PiP] PiP wird für dieses Video nicht unterstützt."
-      );
-      return;
-    }
+    const video = getCurrentVideo();
+    const pipVideo = document.pictureInPictureElement;
 
     try {
+      if (pipVideo && (pipVideo === video || !video)) {
+        await document.exitPictureInPicture();
+        return;
+      }
+
+      if (!video) {
+        console.warn("[YouTube PiP] Kein sichtbarer Videoplayer gefunden.");
+        return;
+      }
+
+      if (!document.pictureInPictureEnabled || video.disablePictureInPicture) {
+        console.warn("[YouTube PiP] PiP wird für dieses Video nicht unterstützt.");
+        return;
+      }
+
       await video.requestPictureInPicture();
     } catch (error) {
-      console.error(
-        "[YouTube PiP] PiP konnte nicht gestartet werden:",
-        error
-      );
+      console.error("[YouTube PiP] PiP konnte nicht umgeschaltet werden:", error);
     }
   }
 
@@ -168,49 +182,24 @@
     }
   }
 
-  function scheduleUpdate(delay = 250) {
-    if (updateTimer !== null) {
-      clearTimeout(updateTimer);
-    }
+  function scheduleUpdate() {
+    if (updateFrame !== null) return;
 
-    updateTimer = setTimeout(() => {
-      updateTimer = null;
+    updateFrame = requestAnimationFrame(() => {
+      updateFrame = null;
+      lastUrl = location.href;
       update();
-    }, delay);
-  }
-
-  function handleNavigation() {
-    const currentUrl = location.href;
-
-    if (currentUrl !== lastUrl) {
-      lastUrl = currentUrl;
-    }
-
-    scheduleUpdate(100);
-    scheduleUpdate(500);
-    scheduleUpdate(1200);
-    scheduleUpdate(2500);
+    });
   }
 
   function start() {
     update();
 
-    const observer = new MutationObserver((mutations) => {
-      const hasExternalChanges = mutations.some(mutation => {
-        const target = mutation.target;
-
-        const element = target.nodeType === Node.ELEMENT_NODE
-          ? target
-          : target.parentElement;
-
-        if (element?.closest(`#${PIP_ID}`)) {
-          return false;
-        }
-
-        return true;
-      });
-
-      if (hasExternalChanges) {
+    const observer = new MutationObserver(mutations => {
+      if (mutations.some(mutation =>
+        mutation.type === "childList" ||
+        mutation.target.matches(".mobile-topbar-header-content")
+      )) {
         scheduleUpdate();
       }
     });
@@ -219,18 +208,19 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["style"]
+      attributeFilter: ["class"]
     });
 
-    document.addEventListener("yt-navigate-start", handleNavigation);
-    document.addEventListener("yt-navigate-finish", handleNavigation);
-    document.addEventListener("yt-page-data-updated", handleNavigation);
+    document.addEventListener("yt-navigate-start", scheduleUpdate);
+    document.addEventListener("yt-navigate-finish", scheduleUpdate);
+    document.addEventListener("yt-page-data-updated", scheduleUpdate);
 
-    window.addEventListener("popstate", handleNavigation);
+    window.addEventListener("popstate", scheduleUpdate);
+    window.addEventListener("pageshow", scheduleUpdate);
 
     setInterval(() => {
       if (location.href !== lastUrl) {
-        handleNavigation();
+        scheduleUpdate();
       }
     }, 500);
   }
